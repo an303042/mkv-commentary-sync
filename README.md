@@ -57,8 +57,11 @@ In the GUI:
 1. Choose the **source** file that contains the audio track(s) you want to copy.
 2. Choose the **target** file that should receive those track(s).
 3. Pick one source and one target **Reference Track** for sync detection. Use matching-language tracks when possible.
-4. Check one or more **Tracks to Mux** from the source file.
-5. Click **Analyze & Mux**.
+4. Check one or more **Tracks to Mux** from the source file — audio and/or subtitle tracks. Commentary audio and commentary subtitle tracks are pre-selected.
+5. Optionally adjust the **Output File** layout: it lists every track the output will contain (target tracks plus the added source tracks). Reorder tracks by dragging or with ▲/▼, untick **Keep** to drop a track, double-click **Lang** or **Name** to edit them, and set the **Default**, **Forced** and **Commentary** flags (one default per track type). **Reset** returns to the default layout. Chapters, attachments and tags of the target are kept.
+
+   Source subtitles get exactly the same timing correction as source audio (offset and drift), since both share the source file's timeline. **Nudge** adds an extra per-track delay in ms on top of the detected offset, for a track that was already slightly off in the source. When the total shift is negative, mkvmerge drops any subtitle line that would start before 0:00; the log warns about such lines before muxing.
+6. Click **Analyze & Mux**.
 
 **CLI:**
 ```

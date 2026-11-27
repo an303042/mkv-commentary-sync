@@ -1,11 +1,12 @@
 """QThread worker — runs the full pipeline and emits progress signals."""
 
 import threading
-from typing import List
+from typing import List, Optional
 
 from PySide6.QtCore import QThread, Signal
 
 from core.detect_offset import CancellationError, SyncResult
+from core.output_plan import OutputTrack
 
 
 class WorkerParams:
@@ -26,6 +27,7 @@ class WorkerParams:
         tgt_ref_audio_index: int = 0,
         min_ncc: float = 0.02,
         automatic_ncc: bool = True,
+        output_plan: Optional[List[OutputTrack]] = None,
     ):
         self.source_path = source_path
         self.target_path = target_path
@@ -42,6 +44,7 @@ class WorkerParams:
         self.tgt_ref_audio_index = tgt_ref_audio_index
         self.min_ncc = min_ncc
         self.automatic_ncc = automatic_ncc
+        self.output_plan = output_plan
 
 
 class PipelineWorker(QThread):
@@ -82,22 +85,74 @@ class PipelineWorker(QThread):
             level = "error"
         self.log.emit(msg, level)
 
+    def _warn_lost_subtitle_lines(self, src_media, result: SyncResult) -> None:
+        """Log a warning for source subtitle lines a negative sync pushes before 0:00."""
+        from core.output_plan import source_sync_ms
+        from core.subtitle_check import format_ts, lost_line_starts, subtitle_start_times
+
+        p = self.params
+        sub_ids = [t.track_id for t in src_media if t.type == "subtitles"]
+        factor = 1.0
+        if result.drift_factor != 1.0 and result.source_duration_ms > 0:
+            # Same ratio mkvmerge gets in core.mux (o/p).
+            factor = round(result.source_duration_ms * result.drift_factor) / result.source_duration_ms
+        for e in p.output_plan:
+            if not (e.keep and e.from_source and e.type == "subtitles"):
+                continue
+            delay = source_sync_ms(e, result.offset_ms)
+            if delay >= 0 or e.track_id not in sub_ids:
+                continue
+            label = f'source #{e.track_id}' + (f' "{e.name}"' if e.name else "")
+            try:
+                starts = subtitle_start_times(
+                    p.source_path, sub_ids.index(e.track_id),
+                    until_s=-delay / 1000.0 / factor + 1.0,
+                    ffprobe_path=p.ffprobe_path,
+                )
+            except Exception as exc:  # the check is advisory only
+                self._log(f"⚠ Could not check subtitle timing for {label}: {exc}")
+                continue
+            lost = lost_line_starts(starts, delay, factor)
+            if lost:
+                n = len(lost)
+                line_word = "line" if n == 1 else "lines"
+                when = (f"source time {format_ts(lost[0])}" if n == 1
+                        else f"source times {format_ts(lost[0])}–{format_ts(lost[-1])}")
+                self._log(
+                    f"⚠ Subtitles {label}: {n} {line_word} would start before 0:00 after the "
+                    f"{delay:+d} ms shift and will be dropped by mkvmerge ({when}). "
+                    "Use Nudge if you need to keep them."
+                )
+
     def run(self) -> None:
         p = self.params
         try:
             from core.detect_offset import detect_offset
             from core.mux import run_mux
-            from core.track_utils import identify_tracks
+            from core.output_plan import SOURCE_TYPES, describe_plan, identify_all_tracks
 
             # Validate all requested mux tracks exist in source
-            tracks = identify_tracks(p.source_path, p.mkvmerge_path)
-            valid_ids = {t.track_id for t in tracks}
+            src_media = identify_all_tracks(p.source_path, p.mkvmerge_path)
+            valid_ids = {t.track_id for t in src_media if t.type in SOURCE_TYPES}
             invalid = [tid for tid in p.track_ids if tid not in valid_ids]
             if invalid:
                 raise RuntimeError(
                     f"Track IDs {invalid} not found in source file.\n"
-                    f"Valid audio track IDs: {sorted(valid_ids)}"
+                    f"Valid audio/subtitle track IDs: {sorted(valid_ids)}"
                 )
+            if p.output_plan:
+                # The files may have changed since the plan was built.
+                tgt_ids = {t.track_id for t in identify_all_tracks(p.target_path, p.mkvmerge_path)}
+                stale = [
+                    f"{'source' if e.from_source else 'target'} #{e.track_id}"
+                    for e in p.output_plan
+                    if e.keep and e.track_id not in (valid_ids if e.from_source else tgt_ids)
+                ]
+                if stale:
+                    raise RuntimeError(
+                        f"Output layout refers to tracks that no longer exist ({', '.join(stale)}). "
+                        "Reload the files and check the Output File section."
+                    )
 
             result: SyncResult = detect_offset(
                 source_path=p.source_path,
@@ -138,6 +193,11 @@ class PipelineWorker(QThread):
                 )
             else:
                 self._log(f"Muxing {n} {track_word} with offset {result.offset_ms:+d} ms…")
+            if p.output_plan:
+                self._warn_lost_subtitle_lines(src_media, result)
+                self._log("Planned output layout:")
+                for line in describe_plan(p.output_plan, result.offset_ms):
+                    self._log(line)
             run_mux(
                 target_path=p.target_path,
                 source_path=p.source_path,
@@ -151,15 +211,22 @@ class PipelineWorker(QThread):
                 cancel_event=self._cancel_event,
                 drift_factor=result.drift_factor,
                 source_duration_ms=result.source_duration_ms,
+                plan=p.output_plan,
             )
 
             # List output tracks
+            if p.dry_run:
+                self.finished.emit(True, p.output_path)
+                return
             self._log("Tracks in output file:")
-            out_tracks = identify_tracks(p.output_path, p.mkvmerge_path)
-            for t in out_tracks:
-                ch = f"{t.channels}ch" if t.channels else ""
+            for t in identify_all_tracks(p.output_path, p.mkvmerge_path):
                 name = (' "' + t.name + '"') if t.name else ""
-                self._log(f"  Track {t.track_id}: {t.language}  {t.codec}  {ch}{name}")
+                flags = [f for f, on in (("default", t.default), ("forced", t.forced),
+                                         ("commentary", t.commentary)) if on]
+                flag_txt = f"  [{', '.join(flags)}]" if flags else ""
+                self._log(
+                    f"  Track {t.track_id}: {t.type:<9} {t.language}  {t.codec}  {t.details}{name}{flag_txt}"
+                )
 
             self.finished.emit(True, p.output_path)
 

@@ -7,6 +7,14 @@ import threading
 from typing import Callable, List, Optional, Sequence
 
 from .detect_offset import CancellationError
+from .output_plan import (
+    SOURCE_FILE,
+    TARGET_FILE,
+    OutputTrack,
+    file_options,
+    source_sync_ms,
+    track_order_arg,
+)
 from .tool_paths import resolve_tool_path
 
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -49,15 +57,37 @@ def build_mkvmerge_command(
     mkvmerge_path: str = "mkvmerge",
     drift_factor: float = 1.0,
     source_duration_ms: int = 0,
+    plan: Optional[Sequence[OutputTrack]] = None,
 ) -> List[str]:
+    """Build the mkvmerge command line.
+
+    Without a ``plan`` the target is copied as-is and ``track_ids`` from the
+    source are appended.  With a ``plan`` (see core.output_plan) the plan
+    decides which tracks are kept, their order, names, languages and flags;
+    the source tracks to sync are the plan's kept source rows.
+    """
     mkvmerge_path = resolve_tool_path(mkvmerge_path, "mkvmerge")
-    cmd = [mkvmerge_path, "-o", output_path, target_path]
-    for tid in track_ids:
+
+    def sync_arg(tid: int, delay_ms: int) -> List[str]:
         if drift_factor != 1.0 and source_duration_ms > 0:
             o = round(source_duration_ms * drift_factor)
-            cmd += ["--sync", f"{tid}:{offset_ms},{o}/{source_duration_ms}"]
-        else:
-            cmd += ["--sync", f"{tid}:{offset_ms}"]
+            return ["--sync", f"{tid}:{delay_ms},{o}/{source_duration_ms}"]
+        return ["--sync", f"{tid}:{delay_ms}"]
+
+    if plan is not None:
+        source_rows = [e for e in plan if e.file_index == SOURCE_FILE and e.keep]
+        cmd = [mkvmerge_path, "-o", output_path]
+        cmd += file_options(plan, TARGET_FILE) + [target_path]
+        if source_rows:
+            for e in source_rows:
+                cmd += sync_arg(e.track_id, source_sync_ms(e, offset_ms))
+            cmd += file_options(plan, SOURCE_FILE) + [source_path]
+        cmd += track_order_arg(plan)
+        return cmd
+
+    cmd = [mkvmerge_path, "-o", output_path, target_path]
+    for tid in track_ids:
+        cmd += sync_arg(tid, offset_ms)
     cmd += [
         "--audio-tracks", ",".join(str(tid) for tid in track_ids),
         "--no-video",
@@ -80,6 +110,7 @@ def run_mux(
     cancel_event: Optional[threading.Event] = None,
     drift_factor: float = 1.0,
     source_duration_ms: int = 0,
+    plan: Optional[Sequence[OutputTrack]] = None,
 ) -> None:
     def log(msg: str) -> None:
         if progress:
@@ -89,6 +120,7 @@ def run_mux(
         target_path, source_path, track_ids, offset_ms, output_path, mkvmerge_path,
         drift_factor=drift_factor,
         source_duration_ms=source_duration_ms,
+        plan=plan,
     )
 
     if dry_run:

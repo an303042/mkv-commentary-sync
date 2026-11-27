@@ -41,7 +41,10 @@ from core.track_utils import (
     default_mux_track_ids,
     identify_tracks,
 )
+from core import output_plan as op
+from core.output_plan import MediaTrack, identify_all_tracks
 from core.tool_paths import sibling_tool_path
+from gui.output_plan_widget import OutputPlanWidget
 from gui.worker import PipelineWorker, WorkerParams
 
 
@@ -144,6 +147,10 @@ class _FfmpegDownloadThread(QThread):
 
 # ── Main window ───────────────────────────────────────────────────────────────
 
+_MUX_HEADERS = ["Mux", "ID", "Type", "Language", "Codec", "Ch", "Name"]
+_MUX_NAME_COL = 6
+_MUX_TYPE_LABELS = {"audio": "Audio", "subtitles": "Subtitles"}
+
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
@@ -156,6 +163,9 @@ class MainWindow(QWidget):
         self._src_ref_group = QButtonGroup(self)
         self._tgt_ref_group = QButtonGroup(self)
         self._mux_checkboxes: List[QCheckBox] = []
+        self._mux_tracks: List[MediaTrack] = []     # rows of "Tracks to Mux"
+        self._src_media: List[MediaTrack] = []
+        self._tgt_media: List[MediaTrack] = []
         self._settings = QSettings("mkvsyncdub", "mkvsyncdub")
 
         self._build_ui()
@@ -227,12 +237,17 @@ class MainWindow(QWidget):
         mux_box = QGroupBox("Tracks to Mux (from source)")
         mux_layout = QVBoxLayout(mux_box)
         mux_layout.setContentsMargins(6, 6, 6, 6)
-        self._mux_table = self._make_track_table(select_header="Mux")
+        self._mux_table = QTableWidget(0, len(_MUX_HEADERS))
+        self._mux_table.setHorizontalHeaderLabels(_MUX_HEADERS)
+        self._mux_table.setSelectionMode(QAbstractItemView.NoSelection)
+        self._mux_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self._mux_table.setEnabled(False)
+        self._mux_table.horizontalHeader().setSectionResizeMode(_MUX_NAME_COL, QHeaderView.Stretch)
         mux_layout.addWidget(self._mux_table)
         root.addWidget(mux_box)
 
-        # ── Section 4: Output & Options ───────────────────────────────────────
-        output_box = QGroupBox("Output & Options")
+        # ── Section 4: Output file ────────────────────────────────────────────
+        output_box = QGroupBox("Output File")
         output_layout = QVBoxLayout(output_box)
 
         out_row = QGridLayout()
@@ -245,6 +260,17 @@ class MainWindow(QWidget):
         out_browse.clicked.connect(self._browse_output)
         out_row.addWidget(out_browse, 0, 2)
         output_layout.addLayout(out_row)
+
+        self._plan_widget = OutputPlanWidget()
+        self._plan_widget.set_reset_callback(self._reset_output_plan)
+        self._plan_widget.source_row_removed.connect(self._on_plan_source_removed)
+        output_layout.addWidget(self._plan_widget)
+        root.addWidget(output_box)
+
+        # ── Section 5: Options ────────────────────────────────────────────────
+        options_box = QGroupBox()
+        options_layout = QVBoxLayout(options_box)
+        options_layout.setContentsMargins(6, 4, 6, 4)
 
         # Collapsible advanced
         adv = CollapsibleSection("Advanced")
@@ -342,10 +368,10 @@ class MainWindow(QWidget):
         adv_form.addWidget(self._mkvmerge_edit, 6, 1)
 
         adv.setContentLayout(adv_form)
-        output_layout.addWidget(adv)
-        root.addWidget(output_box)
+        options_layout.addWidget(adv)
+        root.addWidget(options_box)
 
-        # ── Section 5: Action & Progress ─────────────────────────────────────
+        # ── Section 6: Action & Progress ─────────────────────────────────────
         action_box = QGroupBox()
         action_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         action_layout = QVBoxLayout(action_box)
@@ -584,26 +610,34 @@ class MainWindow(QWidget):
         mkvmerge = self._mkvmerge_edit.text().strip() or "mkvmerge"
         try:
             tracks = identify_tracks(source_path, mkvmerge)
+            media = identify_all_tracks(source_path, mkvmerge)
         except Exception as exc:
             self._clear_source_tracks()
             self._show_banner_error(f"Could not identify source tracks: {exc}")
             return
         self._loaded_source = source_path
         self._src_tracks = tracks
+        self._src_media = media
         self._populate_ref_table(self._src_ref_table, tracks, self._src_ref_group)
-        self._populate_mux_table(tracks)
+        # A different source file: its old rows in the output plan are stale.
+        self._plan_widget.set_plan(op.sync_source_tracks(self._plan_widget.plan(), []))
+        self._populate_mux_table()
+        self._sync_plan_sources()
 
     def _load_target_tracks(self, target_path: str) -> None:
         mkvmerge = self._mkvmerge_edit.text().strip() or "mkvmerge"
         try:
             tracks = identify_tracks(target_path, mkvmerge)
+            media = identify_all_tracks(target_path, mkvmerge)
         except Exception as exc:
             self._clear_target_tracks()
             self._show_banner_error(f"Could not identify target tracks: {exc}")
             return
         self._loaded_target = target_path
         self._tgt_tracks = tracks
+        self._tgt_media = media
         self._populate_ref_table(self._tgt_ref_table, tracks, self._tgt_ref_group)
+        self._reset_output_plan()
 
     def _clear_source_tracks(self) -> None:
         for btn in self._src_ref_group.buttons():
@@ -613,8 +647,11 @@ class MainWindow(QWidget):
         self._mux_table.setRowCount(0)
         self._mux_table.setEnabled(False)
         self._src_tracks = []
+        self._src_media = []
         self._mux_checkboxes = []
+        self._mux_tracks = []
         self._loaded_source = None
+        self._sync_plan_sources()
 
     def _clear_target_tracks(self) -> None:
         for btn in self._tgt_ref_group.buttons():
@@ -622,7 +659,9 @@ class MainWindow(QWidget):
         self._tgt_ref_table.setRowCount(0)
         self._tgt_ref_table.setEnabled(False)
         self._tgt_tracks = []
+        self._tgt_media = []
         self._loaded_target = None
+        self._plan_widget.set_plan([])
 
     def _populate_ref_table(
         self,
@@ -655,16 +694,24 @@ class MainWindow(QWidget):
         table.resizeColumnsToContents()
         table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
 
-    def _populate_mux_table(self, tracks: List[AudioTrack]) -> None:
+    def _populate_mux_table(self) -> None:
+        """Source audio and subtitle tracks, in file order, with a Mux checkbox each.
+
+        Pre-selected: commentary audio (except the sync reference) and
+        commentary subtitles.
+        """
+        tracks = [t for t in self._src_media if t.type in op.SOURCE_TYPES]
+        self._mux_tracks = tracks
         self._mux_checkboxes = []
         self._mux_table.setRowCount(len(tracks))
         self._mux_table.setEnabled(bool(tracks))
         default_track_ids = set(
-            default_mux_track_ids(tracks, self._src_ref_group.checkedId())
-        )
+            default_mux_track_ids(self._src_tracks, self._src_ref_group.checkedId())
+        ) | set(op.default_source_subtitle_ids(tracks))
         for row, track in enumerate(tracks):
             cb = QCheckBox()
             cb.setChecked(track.track_id in default_track_ids)
+            cb.toggled.connect(self._sync_plan_sources)
             self._mux_checkboxes.append(cb)
             cell = QWidget()
             cl = QHBoxLayout(cell)
@@ -672,15 +719,45 @@ class MainWindow(QWidget):
             cl.setAlignment(Qt.AlignCenter)
             cl.setContentsMargins(0, 0, 0, 0)
             self._mux_table.setCellWidget(row, 0, cell)
+            flags = [f for f, on in (("forced", track.forced),) if on]
+            name = track.name + (f"  [{', '.join(flags)}]" if flags else "")
             for col, val in enumerate(
-                [str(track.track_id), track.language, track.codec,
-                 str(track.channels) if track.channels else "", track.name], 1
+                [str(track.track_id), _MUX_TYPE_LABELS.get(track.type, track.type),
+                 track.language, track.codec,
+                 str(track.channels) if track.channels else "", name], 1
             ):
                 item = QTableWidgetItem(val)
                 item.setTextAlignment(Qt.AlignCenter)
                 self._mux_table.setItem(row, col, item)
         self._mux_table.resizeColumnsToContents()
-        self._mux_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self._mux_table.horizontalHeader().setSectionResizeMode(_MUX_NAME_COL, QHeaderView.Stretch)
+
+    # ── Output plan ───────────────────────────────────────────────────────────
+
+    def _selected_source_media(self) -> List[MediaTrack]:
+        by_id = {t.track_id: t for t in self._src_media}
+        return [by_id[tid] for tid in self._selected_mux_track_ids() if tid in by_id]
+
+    def _sync_plan_sources(self, *_args) -> None:
+        """Make the plan's source rows match the 'Tracks to Mux' checkboxes."""
+        if not self._tgt_media:
+            return
+        self._plan_widget.set_plan(
+            op.sync_source_tracks(self._plan_widget.plan(), self._selected_source_media())
+        )
+
+    def _reset_output_plan(self) -> None:
+        if not self._tgt_media:
+            self._plan_widget.set_plan([])
+            return
+        self._plan_widget.set_plan(
+            op.build_default_plan(self._tgt_media, self._selected_source_media())
+        )
+
+    def _on_plan_source_removed(self, track_id: int) -> None:
+        for track, cb in zip(self._mux_tracks, self._mux_checkboxes):
+            if track.track_id == track_id:
+                cb.setChecked(False)   # triggers _sync_plan_sources
 
     def _show_banner_error(self, msg: str) -> None:
         while self._banner_layout.count():
@@ -705,7 +782,7 @@ class MainWindow(QWidget):
 
     def _selected_mux_track_ids(self) -> List[int]:
         return [
-            self._src_tracks[i].track_id
+            self._mux_tracks[i].track_id
             for i, cb in enumerate(self._mux_checkboxes)
             if cb.isChecked()
         ]
@@ -733,12 +810,27 @@ class MainWindow(QWidget):
         if not mux_ids:
             errors.append("No tracks selected to mux.")
 
+        plan = op.copy_plan(self._plan_widget.plan())
+        plan_errors, plan_warnings = op.validate_plan(plan) if plan else ([], [])
+        errors += [f"Output file: {e}" for e in plan_errors]
+
         if errors:
             self._log_panel.show()
             self._log_panel.clear_log()
             for e in errors:
                 self._log_panel.append_message(f"✗ {e}", "error")
             return
+
+        if plan_warnings:
+            reply = QMessageBox.question(
+                self,
+                "Check the output layout",
+                "\n".join(plan_warnings) + "\n\nContinue anyway?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
 
         if os.path.exists(output):
             reply = QMessageBox.question(
@@ -767,6 +859,7 @@ class MainWindow(QWidget):
             tgt_ref_audio_index=self._tgt_ref_audio_index(),
             min_ncc=self._min_ncc.value(),
             automatic_ncc=self._automatic_ncc.isChecked(),
+            output_plan=plan or None,
         )
 
         self._log_panel.show()
