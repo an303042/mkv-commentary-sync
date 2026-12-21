@@ -8,6 +8,10 @@ Adds commentary or dub tracks from one MKV edition of a film to another edition,
 
 Different releases of the same film often have slightly different runtimes — longer studio logos, alternate intros, frame-rate speed differences, or minor editorial changes. Naively dropping an audio track into the wrong edition can start in sync but drift out over time. This tool compares reference audio from both files, measures the offset, applies timestamp drift correction when the mismatch is linear, and muxes the selected source track(s) into the target. No audio or video is re-encoded.
 
+<p align="center">
+  <img src="assets/screenshots/gui-overview.png" alt="The main window with a source and a target file loaded. Numbered callouts: 1 source file, 2 target file, 3 reference tracks for sync detection, 4 tracks to mux, 5 output file, 6 output track layout, 7 reorder and reset buttons, 8 Advanced settings, 9 Analyze &amp; Mux button.">
+</p>
+
 ---
 
 ## Download
@@ -52,7 +56,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-In the GUI:
+In the GUI (see the annotated screenshot at the top):
 
 1. Choose the **source** file that contains the audio track(s) you want to copy.
 2. Choose the **target** file that should receive those track(s).
