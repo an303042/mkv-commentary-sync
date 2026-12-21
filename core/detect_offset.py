@@ -225,8 +225,9 @@ def _correlation_metrics(
     """
     Cross-correlate a (target) and b (source), including peak distinctness.
 
-    lag > 0  →  source starts later than target  →  positive offset_ms
-    lag < 0  →  source starts earlier than target
+    lag > 0  →  the shared audio comes earlier in the source than in the target
+                (e.g. the target has a longer intro)  →  positive offset_ms
+    lag < 0  →  it comes later in the source (e.g. a longer studio logo)
 
     The runner-up excludes a neighbourhood around the winning lag so that the
     natural width of one peak is not mistaken for a competing alignment.
@@ -461,8 +462,11 @@ def detect_offset(
     Run multi-point cross-correlation to find timing offset and optional linear drift.
 
     Returns a SyncResult where:
-      offset_ms > 0  →  source audio starts later than target
-                        (mkvmerge --sync track:+offset_ms delays the track)
+      offset_ms > 0  →  the shared audio comes earlier in the source than in the
+                        target, so source tracks are delayed
+                        (mkvmerge --sync track:+offset_ms)
+      offset_ms < 0  →  it comes later in the source (e.g. a longer studio logo),
+                        so source tracks are moved earlier
       drift_factor   →  mkvmerge o/p ratio for uniform speed correction; 1.0 = none
     """
     from .track_utils import get_file_duration, get_frame_rate

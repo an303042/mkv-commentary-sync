@@ -142,8 +142,8 @@ With automatic validation turned off, a fixed **Manual Min. NCC** threshold deci
 
 | Offset | Meaning | mkvmerge effect |
 |---|---|---|
-| Positive | Source content starts later than target | Commentary delayed to match |
-| Negative | Source content starts earlier than target | Commentary advanced to match |
+| Positive | The same film audio comes **earlier** in the source than in the target (e.g. the target has a longer intro) | Source tracks delayed to match |
+| Negative | The same film audio comes **later** in the source than in the target (e.g. the source has a longer studio logo) | Source tracks moved earlier to match |
 
 ### Notes on correlation confidence
 
