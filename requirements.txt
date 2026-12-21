@@ -1,5 +1,4 @@
 numpy>=1.24
-scipy>=1.10
 # Qt 6.10+ frozen builds fail to load QtGui on the supported Windows setup.
 # The app only uses modules included in Essentials.
 PySide6_Essentials==6.9.3

@@ -32,10 +32,6 @@ a = Analysis(
     binaries=[],
     datas=icon_datas,
     hiddenimports=[
-        "scipy.signal",
-        "scipy.io",
-        "scipy.io.wavfile",
-        "scipy._lib.array_api_compat.numpy.fft",
         "numpy",
         "rich",
         "rich.console",
@@ -50,9 +46,39 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # Never needed at runtime; excluded so a stray install can't bloat the build.
+    excludes=["scipy", "tkinter", "PySide6.QtNetwork"],
     noarchive=False,
 )
+
+# Qt files the app never uses (it's an English-only QtWidgets app that draws no
+# 3D, makes no Qt network calls and loads only PNG/ICO images). Matched on the
+# bundled path so the same rules work for Windows, macOS and Linux builds.
+_UNUSED_QT = (
+    "opengl32sw",                   # software OpenGL fallback (~20 MB)
+    "/translations/",               # Qt's own UI translations
+    "qt6network", "qtnetwork",      # Qt networking (downloads use urllib)
+    "/plugins/tls/",
+    "/plugins/networkinformation/",
+    "qdirect2d",                    # alternative Windows renderer
+    "qtuiotouchplugin",
+    "qt6svg", "/plugins/iconengines/qsvgicon", "/plugins/iconengines/libqsvgicon",
+    "/plugins/imageformats/qsvg", "/plugins/imageformats/libqsvg",
+) + tuple(
+    f"/plugins/imageformats/{fmt}"
+    for fmt in ("qwebp", "libqwebp", "qtiff", "libqtiff", "qjpeg", "libqjpeg",
+                "qgif", "libqgif", "qwbmp", "libqwbmp", "qtga", "libqtga",
+                "qicns", "libqicns")
+)
+
+
+def _keep(entry):
+    path = "/" + entry[0].replace("\\", "/").lower()
+    return not (path.startswith("/pyside6/") and any(p in path for p in _UNUSED_QT))
+
+
+a.binaries = [e for e in a.binaries if _keep(e)]
+a.datas = [e for e in a.datas if _keep(e)]
 
 pyz = PYZ(a.pure)
 
@@ -67,7 +93,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,  # UPX isn't installed on the CI runners and trips antivirus
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,

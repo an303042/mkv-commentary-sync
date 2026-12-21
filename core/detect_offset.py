@@ -14,8 +14,6 @@ from typing import Callable, List, Optional, Tuple
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 import numpy as np
-import scipy.io.wavfile
-from scipy.signal import correlate, correlation_lags
 
 from .tool_paths import resolve_tool_path
 
@@ -112,6 +110,7 @@ def extract_audio_segment(
     cancel_event: Optional[threading.Event] = None,
     audio_index: int = 0,
 ) -> None:
+    """Write a mono segment as raw headerless PCM (16-bit little-endian) to output_path."""
     ffmpeg_path = resolve_tool_path(ffmpeg_path, "ffmpeg")
     try:
         proc = subprocess.Popen(
@@ -124,6 +123,7 @@ def extract_audio_segment(
                 "-map", f"0:a:{audio_index}",
                 "-ac", "1",
                 "-ar", str(sample_rate),
+                "-f", "s16le",
                 output_path,
             ],
             stdout=subprocess.DEVNULL,
@@ -179,11 +179,42 @@ def extract_audio_segment(
         )
 
 
-def _load_wav_mono(path: str) -> Tuple[int, np.ndarray]:
-    rate, data = scipy.io.wavfile.read(path)
-    if data.ndim > 1:
-        data = data[:, 0]
-    return rate, data.astype(np.float64)
+def _load_pcm_mono(path: str) -> np.ndarray:
+    """Read the raw mono 16-bit PCM written by extract_audio_segment."""
+    return np.fromfile(path, dtype="<i2").astype(np.float64)
+
+
+def _next_fast_len(n: int) -> int:
+    """Smallest 2·3·5-smooth integer >= n (FFT sizes that factor this way are fast)."""
+    best = 1 << max(0, (n - 1).bit_length())
+    p5 = 1
+    while p5 < best:
+        p35 = p5
+        while p35 < best:
+            # Smallest power of two that lifts p35 to at least n.
+            quotient = -(-n // p35)
+            candidate = p35 * (1 << max(0, (quotient - 1).bit_length()))
+            if candidate < best:
+                best = candidate
+            p35 *= 3
+        p5 *= 5
+    return best
+
+
+def _cross_correlate_full(a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Full linear cross-correlation of real signals via FFT.
+
+    Matches ``numpy.correlate(a, b, "full")`` (and scipy.signal.correlate):
+    ``corr[k] = sum_n a[n + lag_k] * b[n]`` for lags ``-(len(b)-1) .. len(a)-1``.
+    """
+    n_a, n_b = len(a), len(b)
+    n_fft = _next_fast_len(n_a + n_b - 1)
+    circular = np.fft.irfft(
+        np.fft.rfft(a, n_fft) * np.conj(np.fft.rfft(b, n_fft)), n_fft
+    )
+    corr = np.concatenate((circular[n_fft - (n_b - 1):], circular[:n_a]))
+    lags = np.arange(-(n_b - 1), n_a)
+    return corr, lags
 
 
 def _correlation_metrics(
@@ -200,11 +231,12 @@ def _correlation_metrics(
     The runner-up excludes a neighbourhood around the winning lag so that the
     natural width of one peak is not mistaken for a competing alignment.
     """
+    if len(a) == 0 or len(b) == 0:
+        return CorrelationMetrics(0, 0.0, 0.0, 0.0)
     a = a - np.mean(a)
     b = b - np.mean(b)
 
-    corr = correlate(a, b, mode="full")
-    lags = correlation_lags(len(a), len(b), mode="full")
+    corr, lags = _cross_correlate_full(a, b)
 
     norm = np.sqrt(np.dot(a, a) * np.dot(b, b))
     if norm < 1e-10:
@@ -513,14 +545,14 @@ def detect_offset(
             time_label = _seconds_to_hms(start)
             log(f"⟳ Point {i+1} ({time_label})…")
 
-            src_wav = os.path.join(tmpdir, f"src_{i}.wav")
-            tgt_wav = os.path.join(tmpdir, f"tgt_{i}.wav")
+            src_pcm = os.path.join(tmpdir, f"src_{i}.pcm")
+            tgt_pcm = os.path.join(tmpdir, f"tgt_{i}.pcm")
 
-            extract_audio_segment(source_path, start, sample_duration, sample_rate, src_wav, ffmpeg_path, cancel_event, src_ref_audio_index)
-            extract_audio_segment(target_path, start, sample_duration, sample_rate, tgt_wav, ffmpeg_path, cancel_event, tgt_ref_audio_index)
+            extract_audio_segment(source_path, start, sample_duration, sample_rate, src_pcm, ffmpeg_path, cancel_event, src_ref_audio_index)
+            extract_audio_segment(target_path, start, sample_duration, sample_rate, tgt_pcm, ffmpeg_path, cancel_event, tgt_ref_audio_index)
 
-            _, src_data = _load_wav_mono(src_wav)
-            _, tgt_data = _load_wav_mono(tgt_wav)
+            src_data = _load_pcm_mono(src_pcm)
+            tgt_data = _load_pcm_mono(tgt_pcm)
 
             src_rms = _rms(src_data)
             tgt_rms = _rms(tgt_data)

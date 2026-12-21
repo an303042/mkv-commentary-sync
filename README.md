@@ -74,13 +74,15 @@ python main.py --source <source.mkv> --target <target.mkv> [options]
 
 Releases are built automatically via GitHub Actions on every version tag — no local build needed to ship.
 
-To build locally on Windows you need **Python 3.11**. `build.bat` refuses other versions, because newer Python versions currently produce a broken frozen QtGui runtime. It uses `.venv` when it exists:
+To build locally on Windows you need **Python 3.11, 3.12 or 3.13** (`build.bat` checks). It uses `.venv` when it exists:
 ```
-py -3.11 -m venv .venv
+py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 build.bat
 ```
 Output: `dist/mkvsyncdub.exe`. `build.bat` does a clean build by default, installs PyInstaller if it's missing, and finishes by starting the packaged GUI off-screen to check that it launches. Use `build.bat fast` for a quicker incremental rebuild when dependencies haven't changed.
+
+PySide6 is pinned to 6.9.3 in `requirements.txt` because Qt 6.10 and later break QtGui in frozen builds. `mkvsyncdub.spec` leaves out Qt parts the app doesn't use (software OpenGL, translations, networking, extra image formats) to keep the binaries small.
 
 ### App icon assets
 

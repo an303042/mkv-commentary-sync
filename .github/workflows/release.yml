@@ -42,7 +42,8 @@ jobs:
             libxcb-xkb1 libxkbcommon-x11-0 libgl1
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt pyinstaller pyinstaller-hooks-contrib
+        # Same versions as build.bat, so release and local builds match.
+        run: pip install -r requirements.txt pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.7
 
       - name: Build
         run: python -m PyInstaller mkvsyncdub.spec --clean

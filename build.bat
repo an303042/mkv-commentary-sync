@@ -8,11 +8,14 @@ set "BUILD_ARGS=--clean"
 set "PYTHON_CMD=python"
 if exist ".venv\Scripts\python.exe" set "PYTHON_CMD=.venv\Scripts\python.exe"
 
-%PYTHON_CMD% -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 11) else 1)" >nul 2>nul
+rem 3.11 and 3.13 tested (3.12 in between should behave the same). The old
+rem "3.11 only" rule came from Qt 6.10+, which breaks QtGui in frozen builds;
+rem requirements.txt pins PySide6 6.9.3 to avoid that.
+%PYTHON_CMD% -c "import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] <= (3, 13) else 1)" >nul 2>nul
 if errorlevel 1 (
     echo.
-    echo Build requires Python 3.11. Python 3.13 currently produces a broken frozen QtGui runtime.
-    echo Create .venv with: py -3.11 -m venv .venv
+    echo Build requires Python 3.11, 3.12 or 3.13.
+    echo Create .venv with: py -3.13 -m venv .venv
     echo Then install: .venv\Scripts\python -m pip install -r requirements.txt
     exit /b 1
 )
