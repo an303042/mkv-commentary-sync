@@ -121,7 +121,7 @@ class PipelineWorker(QThread):
                 self._log(
                     f"⚠ Subtitles {label}: {n} {line_word} would start before 0:00 after the "
                     f"{delay:+d} ms shift and will be dropped by mkvmerge ({when}). "
-                    "Use Nudge if you need to keep them."
+                    "To keep them, add a positive adjustment in the Offset column."
                 )
 
     def run(self) -> None:

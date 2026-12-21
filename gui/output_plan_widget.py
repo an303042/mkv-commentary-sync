@@ -35,12 +35,12 @@ from core.output_plan import OutputTrack
 _MIME = "application/x-mkvsyncdub-plan-rows"
 
 # Column layout
-(C_KEEP, C_NUM, C_TYPE, C_FROM, C_NUDGE, C_CODEC, C_LANG, C_NAME,
+(C_KEEP, C_NUM, C_TYPE, C_FROM, C_OFFSET, C_CODEC, C_LANG, C_NAME,
  C_DEFAULT, C_FORCED, C_COMMENTARY) = range(11)
-_HEADERS = ["Keep", "#", "Type", "From", "Nudge", "Codec", "Lang", "Name",
+_HEADERS = ["Keep", "#", "Type", "From", "Offset", "Codec", "Lang", "Name",
             "Default", "Forced", "Commentary"]
 _CHECK_COLS = {C_KEEP, C_DEFAULT, C_FORCED, C_COMMENTARY}
-_EDIT_COLS = {C_LANG, C_NAME, C_NUDGE}
+_EDIT_COLS = {C_LANG, C_NAME, C_OFFSET}
 
 _TYPE_LABELS = {"video": "Video", "audio": "Audio", "subtitles": "Subtitles"}
 _TYPE_COLORS = {"video": "#60a5fa", "audio": "#34d399", "subtitles": "#fbbf24"}
@@ -93,9 +93,10 @@ class OutputPlanModel(QAbstractTableModel):
                 C_KEEP: "Include this track in the output file",
                 C_NUM: "Track number in the output file",
                 C_FROM: "Target = copied from the target file; Source = added from the source file with the detected sync offset",
-                C_NUDGE: "Extra delay in ms added on top of the detected offset, for source tracks only "
-                         "(e.g. a subtitle track that was already a little off). "
-                         "Positive = later. Double-click to edit.",
+                C_OFFSET: "Source tracks are synced automatically: 'auto' is the offset and drift "
+                          "detected when you click Analyze & Mux. Nothing to fill in here.\n"
+                          "Optional: double-click to add an extra adjustment in ms on top of it, "
+                          "for a track that was already a little off in the source. Positive = later.",
                 C_LANG: "Language code (ISO 639-2 like 'eng', or BCP 47 like 'en-US'). Double-click to edit.",
                 C_NAME: "Track name shown in players. Double-click to edit.",
                 C_DEFAULT: "Default track: players pick it automatically. One per type.",
@@ -113,7 +114,7 @@ class OutputPlanModel(QAbstractTableModel):
         if col in _CHECK_COLS:
             if col == C_KEEP or e.keep:
                 f |= Qt.ItemIsUserCheckable
-        if col in _EDIT_COLS and e.keep and (col != C_NUDGE or e.from_source):
+        if col in _EDIT_COLS and e.keep and (col != C_OFFSET or e.from_source):
             f |= Qt.ItemIsEditable
         return f
 
@@ -128,13 +129,13 @@ class OutputPlanModel(QAbstractTableModel):
                      C_COMMENTARY: e.commentary}[col]
             return Qt.Checked if value else Qt.Unchecked
 
-        if col == C_NUDGE:
+        if col == C_OFFSET:
             if not e.from_source:
                 return None
             if role == Qt.EditRole:
                 return int(e.extra_offset_ms)
             if role == Qt.DisplayRole:
-                return f"{e.extra_offset_ms:+d} ms" if e.extra_offset_ms else "0 ms"
+                return f"auto {e.extra_offset_ms:+d} ms" if e.extra_offset_ms else "auto"
 
         if role in (Qt.DisplayRole, Qt.EditRole):
             if col == C_NUM:
@@ -154,15 +155,21 @@ class OutputPlanModel(QAbstractTableModel):
 
         if role == Qt.ToolTipRole:
             if col == C_FROM and e.from_source:
-                nudge = f" plus a nudge of {e.extra_offset_ms:+d} ms" if e.extra_offset_ms else ""
-                return f"Added from the source file; the detected offset{nudge} is applied to this track."
+                extra = f" plus your {e.extra_offset_ms:+d} ms adjustment" if e.extra_offset_ms else ""
+                return f"Added from the source file; the detected offset{extra} is applied to this track."
+            if col == C_OFFSET and e.from_source:
+                if e.extra_offset_ms:
+                    return (f"Detected offset, adjusted by {e.extra_offset_ms:+d} ms. "
+                            "Double-click to change; set 0 to go back to plain auto.")
+                return ("Synced automatically with the detected offset. "
+                        "Double-click only if you want to add an extra adjustment.")
             if col == C_NAME and e.name != e.original_name:
                 return f"Renamed (was: {e.original_name or '(no name)'})"
             if col == C_LANG and not op.is_valid_language(e.language):
                 return "Not a valid language code"
             return None
 
-        if role == Qt.TextAlignmentRole and col in (C_NUM, C_TYPE, C_FROM, C_NUDGE, C_LANG):
+        if role == Qt.TextAlignmentRole and col in (C_NUM, C_TYPE, C_FROM, C_OFFSET, C_LANG):
             return Qt.AlignCenter
 
         if role == Qt.ForegroundRole:
@@ -172,7 +179,7 @@ class OutputPlanModel(QAbstractTableModel):
                 return QBrush(QColor(_TYPE_COLORS.get(e.type, "#e2e8f0")))
             if col == C_LANG and not op.is_valid_language(e.language):
                 return QBrush(QColor("#ef4444"))
-            if col == C_NUDGE:
+            if col == C_OFFSET:
                 return QBrush(QColor("#f59e0b" if e.extra_offset_ms else "#64748b"))
             if (col == C_NAME and e.name != e.original_name) or (
                 col == C_LANG and e.language != e.original_language
@@ -222,7 +229,7 @@ class OutputPlanModel(QAbstractTableModel):
             self.plan_changed.emit()
             return True
 
-        if role == Qt.EditRole and col == C_NUDGE:
+        if role == Qt.EditRole and col == C_OFFSET:
             if not e.from_source:
                 return False
             try:
@@ -303,8 +310,8 @@ class OutputPlanModel(QAbstractTableModel):
         return False
 
 
-class _NudgeDelegate(QStyledItemDelegate):
-    """Spin box editor for the Nudge column: milliseconds, bounded, steps of 10."""
+class _OffsetDelegate(QStyledItemDelegate):
+    """Spin box editor for the extra adjustment in the Offset column: ms, bounded, steps of 10."""
 
     def createEditor(self, parent, option, index):
         box = QSpinBox(parent)
@@ -349,8 +356,8 @@ class OutputPlanWidget(QWidget):
             QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
             | QAbstractItemView.SelectedClicked
         )
-        self._nudge_delegate = _NudgeDelegate(self._view)
-        self._view.setItemDelegateForColumn(C_NUDGE, self._nudge_delegate)
+        self._offset_delegate = _OffsetDelegate(self._view)
+        self._view.setItemDelegateForColumn(C_OFFSET, self._offset_delegate)
         self._view.verticalHeader().setVisible(False)
         self._view.verticalHeader().setDefaultSectionSize(24)
         self._view.setAlternatingRowColors(False)
@@ -387,8 +394,8 @@ class OutputPlanWidget(QWidget):
         bar.addWidget(self._summary, stretch=1)
 
         hint = QLabel(
-            "Drag rows or use ▲/▼ to reorder · double-click Nudge/Lang/Name to edit · "
-            "Default is one per type · Source tracks get the detected offset (+ nudge) · "
+            "Source tracks are synced automatically (Offset: auto) · drag rows or use ▲/▼ to reorder · "
+            "double-click Lang/Name to edit, or Offset to add an optional adjustment · Default is one per type · "
             "Chapters, attachments and tags of the target are kept."
         )
         hint.setStyleSheet("color: #64748b; font-size: 11px;")
@@ -465,13 +472,13 @@ class OutputPlanWidget(QWidget):
                 if c:
                     counts.append(f"{c} {_TYPE_LABELS[t].lower()}")
             added = sum(1 for e in kept if e.from_source)
-            nudged = sum(1 for e in kept if e.from_source and e.extra_offset_ms)
+            adjusted = sum(1 for e in kept if e.from_source and e.extra_offset_ms)
             dropped = sum(1 for e in plan if not e.keep)
             text = f"{len(kept)} tracks: " + ", ".join(counts)
             if added:
                 text += f" · {added} added from source"
-            if nudged:
-                text += f" ({nudged} nudged)"
+            if adjusted:
+                text += f" ({adjusted} with an offset adjustment)"
             if dropped:
                 text += f" · {dropped} dropped"
             errors, warnings = op.validate_plan(plan)

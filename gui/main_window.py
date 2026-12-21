@@ -88,6 +88,9 @@ class CollapsibleSection(QWidget):
         layout.addWidget(self._toggle)
         layout.addWidget(self._content)
 
+    def setToolTip(self, text: str) -> None:  # noqa: N802 (Qt naming)
+        self._toggle.setToolTip(text)
+
     def setContentLayout(self, layout) -> None:
         self._content.setLayout(layout)
 
@@ -148,6 +151,24 @@ class _FfmpegDownloadThread(QThread):
 # ── Main window ───────────────────────────────────────────────────────────────
 
 _MUX_HEADERS = ["Mux", "ID", "Type", "Language", "Codec", "Ch", "Name"]
+
+_TIP_SOURCE = ("The MKV that has the commentary or dub track you want to copy.\n"
+               "Type a path, click Browse, or drop a file here.")
+_TIP_TARGET = ("The MKV you mux into. Its video, audio, subtitles, chapters, attachments and tags "
+               "are kept,\nand the source tracks you pick are added to it, synced to its timing.")
+_TIP_REF = ("Pick one audio track in each file. They are only used to measure the sync between "
+            "the two files;\nthey are not copied. Choose tracks with the same language and mix "
+            "(e.g. the English main audio in both).")
+_TIP_REF_ROW = "Use this track to measure the sync"
+_TIP_MUX = ("Audio and subtitle tracks from the source to copy into the output.\n"
+            "Commentary tracks are ticked for you. The source video is never copied.")
+_TIP_MUX_ROW = "Tick to copy this track into the output"
+_TIP_OUTPUT = ("Where the new file is written. Filled in from the target's name; change it if "
+               "you like.\nThe source and target files are never modified.")
+_TIP_RUN = ("Measures the offset (and drift, if any) between the reference tracks, then writes "
+            "the output file\nwith the layout above. Nothing is re-encoded.")
+_TIP_ADVANCED = ("Usually not needed: sampling settings, NCC validation, and the ffmpeg / "
+                 "mkvmerge paths.")
 _MUX_NAME_COL = 6
 _MUX_TYPE_LABELS = {"audio": "Audio", "subtitles": "Subtitles"}
 
@@ -193,17 +214,25 @@ class MainWindow(QWidget):
         files_layout = QGridLayout(files_box)
         files_layout.setColumnStretch(1, 1)
 
-        files_layout.addWidget(QLabel("Source file (has the commentary):"), 0, 0)
+        src_label = QLabel("Source file (has the commentary):")
+        src_label.setToolTip(_TIP_SOURCE)
+        files_layout.addWidget(src_label, 0, 0)
         self._source_edit = MkvLineEdit()
+        self._source_edit.setToolTip(_TIP_SOURCE)
         files_layout.addWidget(self._source_edit, 0, 1)
         src_browse = QPushButton("Browse")
+        src_browse.setToolTip("Choose the source MKV")
         src_browse.clicked.connect(lambda: self._browse_mkv(self._source_edit))
         files_layout.addWidget(src_browse, 0, 2)
 
-        files_layout.addWidget(QLabel("Target file (to mux into):"), 1, 0)
+        tgt_label = QLabel("Target file (to mux into):")
+        tgt_label.setToolTip(_TIP_TARGET)
+        files_layout.addWidget(tgt_label, 1, 0)
         self._target_edit = MkvLineEdit()
+        self._target_edit.setToolTip(_TIP_TARGET)
         files_layout.addWidget(self._target_edit, 1, 1)
         tgt_browse = QPushButton("Browse")
+        tgt_browse.setToolTip("Choose the target MKV")
         tgt_browse.clicked.connect(lambda: self._browse_mkv(self._target_edit))
         files_layout.addWidget(tgt_browse, 1, 2)
 
@@ -214,6 +243,7 @@ class MainWindow(QWidget):
 
         # ── Section 2: Reference Tracks ───────────────────────────────────────
         ref_box = QGroupBox("Reference Tracks (used for sync detection)")
+        ref_box.setToolTip(_TIP_REF)
         ref_layout = QHBoxLayout(ref_box)
         ref_layout.setSpacing(8)
 
@@ -235,6 +265,7 @@ class MainWindow(QWidget):
 
         # ── Section 3: Tracks to Mux ──────────────────────────────────────────
         mux_box = QGroupBox("Tracks to Mux (from source)")
+        mux_box.setToolTip(_TIP_MUX)
         mux_layout = QVBoxLayout(mux_box)
         mux_layout.setContentsMargins(6, 6, 6, 6)
         self._mux_table = QTableWidget(0, len(_MUX_HEADERS))
@@ -243,6 +274,8 @@ class MainWindow(QWidget):
         self._mux_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self._mux_table.setEnabled(False)
         self._mux_table.horizontalHeader().setSectionResizeMode(_MUX_NAME_COL, QHeaderView.Stretch)
+        self._mux_table.setToolTip(_TIP_MUX)
+        self._mux_table.horizontalHeaderItem(0).setToolTip(_TIP_MUX_ROW)
         mux_layout.addWidget(self._mux_table)
         root.addWidget(mux_box)
 
@@ -252,11 +285,15 @@ class MainWindow(QWidget):
 
         out_row = QGridLayout()
         out_row.setColumnStretch(1, 1)
-        out_row.addWidget(QLabel("Output file:"), 0, 0)
+        out_label = QLabel("Output file:")
+        out_label.setToolTip(_TIP_OUTPUT)
+        out_row.addWidget(out_label, 0, 0)
         self._output_edit = QLineEdit()
+        self._output_edit.setToolTip(_TIP_OUTPUT)
         self._output_edit.setPlaceholderText("Output .mkv path…")
         out_row.addWidget(self._output_edit, 0, 1)
         out_browse = QPushButton("Browse")
+        out_browse.setToolTip("Choose where to save the output file")
         out_browse.clicked.connect(self._browse_output)
         out_row.addWidget(out_browse, 0, 2)
         output_layout.addLayout(out_row)
@@ -274,6 +311,7 @@ class MainWindow(QWidget):
 
         # Collapsible advanced
         adv = CollapsibleSection("Advanced")
+        adv.setToolTip(_TIP_ADVANCED)
         adv_form = QGridLayout()
         adv_form.setContentsMargins(12, 4, 4, 4)
         adv_form.setColumnStretch(1, 1)
@@ -378,6 +416,7 @@ class MainWindow(QWidget):
 
         btn_row = QHBoxLayout()
         self._run_btn = QPushButton("Analyze && Mux")
+        self._run_btn.setToolTip(_TIP_RUN)
         self._run_btn.setMinimumHeight(36)
         self._run_btn.setStyleSheet(
             "QPushButton { background: #2563eb; color: white; border-radius: 4px; font-weight: bold; }"
@@ -434,6 +473,8 @@ class MainWindow(QWidget):
         t.setSelectionMode(QAbstractItemView.NoSelection)
         t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         t.setEnabled(False)
+        t.setToolTip(_TIP_REF)
+        t.horizontalHeaderItem(0).setToolTip(_TIP_REF_ROW)
         return t
 
     # ── Settings persistence ──────────────────────────────────────────────────
@@ -675,6 +716,7 @@ class MainWindow(QWidget):
         table.setEnabled(bool(tracks))
         for row, track in enumerate(tracks):
             radio = QRadioButton()
+            radio.setToolTip(_TIP_REF_ROW)
             if row == 0:
                 radio.setChecked(True)
             group.addButton(radio, row)
@@ -710,6 +752,7 @@ class MainWindow(QWidget):
         ) | set(op.default_source_subtitle_ids(tracks))
         for row, track in enumerate(tracks):
             cb = QCheckBox()
+            cb.setToolTip(_TIP_MUX_ROW)
             cb.setChecked(track.track_id in default_track_ids)
             cb.toggled.connect(self._sync_plan_sources)
             self._mux_checkboxes.append(cb)

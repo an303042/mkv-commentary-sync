@@ -122,7 +122,7 @@ def test_mkvmerge_command_without_plan_is_unchanged():
                    "--audio-tracks", "2", "--no-video", "--no-subtitles", "s.mkv"]
 
 
-# ── Source subtitles and nudges ───────────────────────────────────────────────
+# ── Source subtitles and offset adjustments ───────────────────────────────────────────────
 
 def _source_sub(track_id, name="English", forced=False):
     return MediaTrack(track_id, "subtitles", "SRT", "eng", name, default=True, forced=forced)
@@ -153,7 +153,7 @@ def test_default_source_subtitle_ids_picks_commentary_subtitles_only():
     assert op.default_source_subtitle_ids(tracks) == [5, 6]
 
 
-def test_mkvmerge_command_syncs_each_source_track_with_its_nudge():
+def test_mkvmerge_command_syncs_each_source_track_with_its_adjustment():
     plan = op.build_default_plan(_target(), [_commentary(), _source_sub(5, forced=True)])
     plan[-1].extra_offset_ms = -250
     with patch("core.mux.resolve_tool_path", return_value="mkvmerge"):
@@ -172,7 +172,7 @@ def test_describe_plan_shows_total_sync_for_source_rows():
     plan = op.build_default_plan(_target(), [_source_sub(5)])
     plan[-1].extra_offset_ms = 300
     line = op.describe_plan(plan, offset_ms=-1000)[-1]
-    assert "sync -700 ms incl. nudge +300" in line
+    assert "sync -700 ms incl. +300 ms adjustment" in line
 
 
 # ── Subtitle lines lost to a negative shift ───────────────────────────────────

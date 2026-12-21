@@ -85,7 +85,7 @@ class OutputTrack:
     keep: bool = True
     original_name: str = ""
     original_language: str = ""
-    extra_offset_ms: int = 0     # manual nudge on top of the detected offset (source rows)
+    extra_offset_ms: int = 0     # optional manual adjustment on top of the detected offset (source rows)
 
     @property
     def key(self) -> Tuple[int, int]:
@@ -234,7 +234,7 @@ def sync_source_tracks(
 
 
 def source_sync_ms(entry: OutputTrack, detected_offset_ms: int) -> int:
-    """Total delay applied to a source track: detected offset plus its nudge."""
+    """Total delay applied to a source track: detected offset plus its adjustment."""
     return detected_offset_ms + entry.extra_offset_ms
 
 
@@ -365,9 +365,9 @@ def describe_plan(plan: Sequence[OutputTrack], offset_ms: Optional[int] = None) 
             if offset_ms is not None:
                 sync_txt = f", sync {source_sync_ms(e, offset_ms):+d} ms"
             elif e.extra_offset_ms:
-                sync_txt = f", nudge {e.extra_offset_ms:+d} ms"
+                sync_txt = f", offset adjustment {e.extra_offset_ms:+d} ms"
             if offset_ms is not None and e.extra_offset_ms:
-                sync_txt += f" incl. nudge {e.extra_offset_ms:+d}"
+                sync_txt += f" incl. {e.extra_offset_ms:+d} ms adjustment"
         lines.append(
             f"  {n}: {e.type:<9} {e.language:<5} {e.codec}{name}  "
             f"(from {origin} #{e.track_id}{sync_txt}){flag_txt}"

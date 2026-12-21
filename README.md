@@ -62,9 +62,9 @@ In the GUI (see the annotated screenshot at the top):
 2. Choose the **target** file that should receive those track(s).
 3. Pick one source and one target **Reference Track** for sync detection. Use matching-language tracks when possible.
 4. Check one or more **Tracks to Mux** from the source file — audio and/or subtitle tracks. Commentary audio and commentary subtitle tracks are pre-selected.
-5. Optionally adjust the **Output File** layout: it lists every track the output will contain (target tracks plus the added source tracks). Reorder tracks by dragging or with ▲/▼, untick **Keep** to drop a track, double-click **Lang** or **Name** to edit them, and set the **Default**, **Forced** and **Commentary** flags (one default per track type). **Reset** returns to the default layout. Chapters, attachments and tags of the target are kept.
+5. Optionally adjust the **Output File** layout: it lists every track the output will contain (target tracks plus the added source tracks). Reorder tracks by dragging or with ▲/▼, untick **Keep** to drop a track, double-click **Lang** or **Name** to edit them, and set the **Default**, **Forced** and **Commentary** flags (one default per track type). **Reset** returns to the default layout. Chapters, attachments and tags of the target are kept. Hover over any part of the window for a short explanation.
 
-   Source subtitles get exactly the same timing correction as source audio (offset and drift), since both share the source file's timeline. **Nudge** adds an extra per-track delay in ms on top of the detected offset, for a track that was already slightly off in the source. When the total shift is negative, mkvmerge drops any subtitle line that would start before 0:00; the log warns about such lines before muxing.
+   Source subtitles get exactly the same timing correction as source audio (offset and drift), since both share the source file's timeline. The **Offset** column shows **auto** for every source track: the detected offset is applied for you, so there is nothing to fill in. Optionally, double-click it to add an extra per-track adjustment in ms on top of the detected offset (shown as e.g. `auto +120 ms`), for a track that was already slightly off in the source. When the total shift is negative, mkvmerge drops any subtitle line that would start before 0:00; the log warns about such lines before muxing.
 6. Click **Analyze & Mux**.
 
 **CLI:**
@@ -140,7 +140,7 @@ With automatic validation turned off, a fixed **Manual Min. NCC** threshold deci
 
 **Step 4 — Constant delay or drift.** The tool fits `offset(t) = slope * t + base` to the kept readings. The fit must be within 50 ms of every reading (200 ms when a frame-rate mismatch predicts drift of roughly that size); otherwise the editions likely differ mid-film (extended scene, alternate cut, missing logo, etc.) and a single delay or stretch cannot fix the whole file. If the slope is under 0.5 ms per second, the median offset becomes a constant delay. Otherwise the slope is converted into an `mkvmerge --sync` timestamp ratio, which handles simple uniform speed differences without re-encoding.
 
-**Step 5 — Mux.** mkvmerge stream-copies the target and adds the selected source track(s) with `--sync <id>:<offset_ms>`, or `--sync <id>:<offset_ms>,<ratio>` when drift correction is needed. In the GUI, the **Output File** layout decides which tracks are kept, their order, names, languages and flags, and adds any per-track **Nudge** to the offset. The CLI keeps the target as it is and appends the source track at the end. No audio or video is decoded or re-encoded.
+**Step 5 — Mux.** mkvmerge stream-copies the target and adds the selected source track(s) with `--sync <id>:<offset_ms>`, or `--sync <id>:<offset_ms>,<ratio>` when drift correction is needed. In the GUI, the **Output File** layout decides which tracks are kept, their order, names, languages and flags, and adds any per-track **Offset** adjustment to the detected offset. The CLI keeps the target as it is and appends the source track at the end. No audio or video is decoded or re-encoded.
 
 ### Sign convention
 
@@ -161,7 +161,7 @@ If too few sample points are usable, the audio segments may be silent, the chose
 
 ## Adding multiple tracks
 
-The GUI can mux several source audio and subtitle tracks in one run. All selected tracks receive the same detected delay and drift correction, so this works best when those source tracks are already synchronized with each other. If one track was already slightly off in the source, give it a **Nudge** in the Output File layout to add an extra delay to that track only.
+The GUI can mux several source audio and subtitle tracks in one run. All selected tracks receive the same detected delay and drift correction, so this works best when those source tracks are already synchronized with each other. If one track was already slightly off in the source, double-click its **Offset** cell in the Output File layout to add an extra delay to that track only.
 
 The CLI muxes one source audio track per run. To add more than one track from the CLI, run it repeatedly and use the previous output as the next target:
 
