@@ -22,11 +22,17 @@ Different releases of the same film often have slightly different runtimes — l
 |---|---|
 | Windows | `mkvsyncdub-windows.exe` |
 | macOS (Apple Silicon) | `mkvsyncdub-macos.zip` |
-| Linux | `mkvsyncdub-linux.tar.gz` |
+| Linux (x86-64, Ubuntu 20.04 / Debian 11 or newer) | `mkvsyncdub-linux.tar.gz` |
 
 > **macOS:** Unzip the download to get **MKV Commentary Sync.app**, and drag it to Applications if you like. The first time you open it, macOS blocks it because it isn't notarized. On macOS 15 (Sequoia) and later, go to **System Settings → Privacy & Security** and click **Open Anyway**; on older versions, right-click the app → **Open** → **Open**. After that it opens normally. ffmpeg and MKVToolNix installed with Homebrew (or MacPorts, or the MKVToolNix app in Applications) are found automatically.
 >
-> **Linux:** Extract it with `tar -xzf mkvsyncdub-linux.tar.gz` (or your file manager) and run `./mkvsyncdub`.
+> **Linux:** Needs glibc 2.31 or newer (Ubuntu 20.04, Debian 11, Fedora 32 or later). Install the two tools, extract, and run it from a terminal (file managers usually won't start a program on double-click):
+> ```
+> sudo apt install ffmpeg mkvtoolnix
+> tar -xzf mkvsyncdub-linux.tar.gz
+> ./mkvsyncdub
+> ```
+> The first start takes a few seconds while it unpacks itself. To run it from anywhere, move it onto your PATH, for example `mv mkvsyncdub ~/.local/bin/`.
 
 ---
 
@@ -84,7 +90,7 @@ py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 build.bat
 ```
-Output: `dist/mkvsyncdub.exe`. (The same spec builds `dist/MKV Commentary Sync.app` on macOS and `dist/mkvsyncdub` on Linux; the release workflow zips the app and puts the Linux binary in a `.tar.gz`.) `build.bat` does a clean build by default, installs PyInstaller if it's missing, and finishes by starting the packaged GUI off-screen to check that it launches. Use `build.bat fast` for a quicker incremental rebuild when dependencies haven't changed.
+Output: `dist/mkvsyncdub.exe`. (The same spec builds `dist/MKV Commentary Sync.app` on macOS and `dist/mkvsyncdub` on Linux; the release workflow zips the app and puts the Linux binary in a `.tar.gz`. The Linux release is built inside a Debian 11 container (glibc 2.31) so it runs on older distributions too.) `build.bat` does a clean build by default, installs PyInstaller if it's missing, and finishes by starting the packaged GUI off-screen to check that it launches. Use `build.bat fast` for a quicker incremental rebuild when dependencies haven't changed.
 
 PySide6 is pinned to 6.9.3 in `requirements.txt` because Qt 6.10 and later break QtGui in frozen builds. `mkvsyncdub.spec` leaves out Qt parts the app doesn't use (software OpenGL, translations, networking, extra image formats) to keep the binaries small.
 
