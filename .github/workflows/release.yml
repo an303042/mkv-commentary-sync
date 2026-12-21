@@ -40,7 +40,8 @@ jobs:
           sudo apt-get install -y \
             libxcb-xinerama0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
-            libxcb-xkb1 libxkbcommon-x11-0 libgl1
+            libxcb-xkb1 libxkbcommon-x11-0 libgl1 \
+            libegl1  # loaded by QtGui; desktop Linux has it, the bare runner doesn't
 
       - name: Install Python dependencies
         # Same versions as build.bat, so release and local builds match.
