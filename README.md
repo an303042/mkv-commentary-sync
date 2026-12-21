@@ -20,7 +20,7 @@ Different releases of the same film often have slightly different runtimes — l
 | macOS | `mkvsyncdub-macos` |
 | Linux | `mkvsyncdub-linux` |
 
-> **macOS:** The first time you open the app, macOS will block it because it isn't notarized. Right-click the file → **Open** → **Open** to bypass this once. After that it opens normally.
+> **macOS:** The download is a plain executable (not an `.app` bundle), and browsers drop its executable bit, so first run `chmod +x mkvsyncdub-macos`. The first time you open it, macOS blocks it because it isn't notarized. On macOS 15 (Sequoia) and later, go to **System Settings → Privacy & Security** and click **Open Anyway**; on older versions, right-click the file → **Open** → **Open**. After that it opens normally.
 >
 > **Linux:** Make the binary executable before running: `chmod +x mkvsyncdub-linux`
 
@@ -32,12 +32,12 @@ The tool requires two external binaries. **These are not bundled** — they must
 
 | Tool | Purpose | Windows | macOS | Linux |
 |---|---|---|---|---|
-| **ffmpeg** | Audio extraction and frame-rate detection | `winget install Gyan.FFmpeg` | `brew install ffmpeg` | `sudo apt install ffmpeg` |
+| **ffmpeg** (incl. `ffprobe`) | Audio extraction (`ffmpeg`), frame-rate and duration detection (`ffprobe`) | `winget install Gyan.FFmpeg` | `brew install ffmpeg` | `sudo apt install ffmpeg` |
 | **MKVToolNix** (`mkvmerge`) | Track identification and muxing | `winget install MKVToolNix.MKVToolNix` | `brew install mkvtoolnix` | `sudo apt install mkvtoolnix` |
 
-Both must be on PATH, or their paths set manually in the Advanced panel. The path fields accept either the executable itself (for example `C:\Program Files\MKVToolNix\mkvmerge.exe`) or the install folder that contains it (for example `C:\Program Files\MKVToolNix`).
+Both must be on PATH, or their paths set manually in the Advanced panel. The path fields accept either the executable itself (for example `C:\Program Files\MKVToolNix\mkvmerge.exe`) or the install folder that contains it (for example `C:\Program Files\MKVToolNix`). `ffprobe` is looked up next to the configured `ffmpeg`, so when you set the ffmpeg path manually, keep `ffprobe` in the same folder (standard ffmpeg builds already do).
 
-On Windows, if you're using the standalone `.exe`, the GUI will detect missing tools on launch and offer a **Download ffmpeg** button (automated) and a **Get MKVToolNix** button (opens the download page).
+The GUI checks for both tools on launch and shows a banner for any that are missing. On Windows it offers a **Download ffmpeg** button (downloads ffmpeg and ffprobe automatically); on macOS and Linux it offers **How to install →** instead. For MKVToolNix it offers **Get MKVToolNix →**, which opens the download page.
 
 ---
 
@@ -74,19 +74,21 @@ python main.py --source <source.mkv> --target <target.mkv> [options]
 
 Releases are built automatically via GitHub Actions on every version tag — no local build needed to ship.
 
-To build locally on Windows:
+To build locally on Windows you need **Python 3.11**. `build.bat` refuses other versions, because newer Python versions currently produce a broken frozen QtGui runtime. It uses `.venv` when it exists:
 ```
+py -3.11 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
 build.bat
 ```
-Output: `dist/mkvsyncdub.exe`
+Output: `dist/mkvsyncdub.exe`. `build.bat` does a clean build by default, installs PyInstaller if it's missing, and finishes by starting the packaged GUI off-screen to check that it launches. Use `build.bat fast` for a quicker incremental rebuild when dependencies haven't changed.
 
 ### App icon assets
 
-Drop your icon files into `assets/icons/` using these names:
+The icons live in `assets/icons/`:
 
-- `app_icon.png` for the runtime window icon when running from source and in packaged builds.
-- `app_icon.ico` for the embedded Windows `.exe` icon.
-- `app_icon.icns` if we later switch the macOS release to a native `.app` bundle.
+- `app_icon.png` — the window icon, both when running from source and in packaged builds.
+- `app_icon.ico` — embedded into the Windows `.exe`.
+- `app_icon.icns` — not present yet; picked up automatically if added (for example for a future macOS `.app` bundle).
 
 Because both `build.bat` and the GitHub release workflow build through `mkvsyncdub.spec`, the same icon assets are used in both places automatically.
 
@@ -96,7 +98,9 @@ The GitHub repository page icon itself is not controlled by the repo files. To b
 
 ## CLI options
 
-If `--track-id` is omitted, the CLI lists available source audio tracks and prompts you to choose. The CLI muxes one selected source track per run and uses the first audio track in each file as the sync reference. Use the GUI when you need to choose different reference tracks or mux multiple tracks in one pass.
+If `--track-id` is omitted, the CLI lists available source audio tracks and prompts you to choose. The CLI muxes one selected source audio track per run, uses the first audio track in each file as the sync reference, and always uses automatic NCC validation. It keeps all target tracks unchanged and appends the source track at the end. Use the GUI when you need to choose different reference tracks, mux several tracks or subtitles in one pass, or edit the output layout.
+
+The standalone Windows `.exe` also accepts these options: run it from a terminal with arguments and it opens its own console window for the output.
 
 | Option | Default | Description |
 |---|---|---|
@@ -110,7 +114,7 @@ If `--track-id` is omitted, the CLI lists available source audio tracks and prom
 | `--ffmpeg-path PATH` | `ffmpeg` | Path to ffmpeg binary |
 | `--mkvmerge-path PATH` | `mkvmerge` | Path to mkvmerge binary |
 | `--dry-run` | — | Print the detected offset and mkvmerge command without executing |
-| `--verbose` | — | Print detailed progress |
+| `--verbose` | — | Accepted, but currently has no effect: full progress is always printed |
 
 ---
 
@@ -120,11 +124,17 @@ If `--track-id` is omitted, the CLI lists available source audio tracks and prom
 
 **Step 2 — Reference-track correlation.** The tool extracts short mono audio segments from the selected reference tracks. In the GUI, these can be any source/target audio tracks; in the CLI, they default to the first audio track in each file. Each sample uses normalized cross-correlation to find the lag where both waveforms best align.
 
-**Step 3 — Multi-point drift detection.** The tool samples up to five points across the shorter file. If the offsets are effectively constant, their median becomes the final delay. If they follow a line, the tool fits `offset(t) = slope * t + base` and converts the slope into an `mkvmerge --sync` timestamp ratio. This handles simple uniform speed differences without re-encoding.
+**Step 3 — Validation of the readings.** The tool samples up to five points across the shorter file: the **Sample Start** position, then 25%, 40%, 60% and 75% of the way through (points that would run past the end are skipped). Each point gives a provisional offset. By default (**Automatic** NCC validation) the tool:
 
-**Step 4 — Consistency check.** If offsets do not fit either a constant delay or a linear drift model, the editions likely differ mid-film (extended scene, alternate cut, missing logo, etc.). In that case, a single delay or stretch cannot reliably fix the whole file.
+- drops points where either file is near-silent, or where the NCC is below a hard floor of `0.01`;
+- looks for the largest group of at least **3** readings that agree on one timing model (a constant delay, or a straight line for drift), preferring readings with higher NCC and a more distinct correlation peak;
+- discards readings that don't fit that model, but **stops** if a strong, distinct reading contradicts it, because that usually means the editions differ partway through. A single strong outlier is tolerated (and reported in the log) when it is off by at most 200 ms and the points just before and after it both agree with the model.
 
-**Step 5 — Mux.** mkvmerge stream-copies all tracks from the target, then appends the selected source track(s) with `--sync <id>:<offset_ms>` or `--sync <id>:<offset_ms>,<ratio>` when drift correction is needed. No audio or video is decoded or re-encoded.
+With automatic validation turned off, a fixed **Manual Min. NCC** threshold decides which points are kept instead (see below). Either way, fewer than 3 usable points stops the run.
+
+**Step 4 — Constant delay or drift.** The tool fits `offset(t) = slope * t + base` to the kept readings. The fit must be within 50 ms of every reading (200 ms when a frame-rate mismatch predicts drift of roughly that size); otherwise the editions likely differ mid-film (extended scene, alternate cut, missing logo, etc.) and a single delay or stretch cannot fix the whole file. If the slope is under 0.5 ms per second, the median offset becomes a constant delay. Otherwise the slope is converted into an `mkvmerge --sync` timestamp ratio, which handles simple uniform speed differences without re-encoding.
+
+**Step 5 — Mux.** mkvmerge stream-copies the target and adds the selected source track(s) with `--sync <id>:<offset_ms>`, or `--sync <id>:<offset_ms>,<ratio>` when drift correction is needed. In the GUI, the **Output File** layout decides which tracks are kept, their order, names, languages and flags, and adds any per-track **Nudge** to the offset. The CLI keeps the target as it is and appends the source track at the end. No audio or video is decoded or re-encoded.
 
 ### Sign convention
 
@@ -135,15 +145,17 @@ If `--track-id` is omitted, the CLI lists available source audio tracks and prom
 
 ### Notes on correlation confidence
 
-The normalized cross-correlation (NCC) value reflects how similar the two audio waveforms are at each sample point. Different Blu-ray, WEB, stereo, and surround masters can have different loudness, EQ, channel layout, or dynamic range processing, which can push NCC well below 0.5 while still producing the correct lag. The default minimum is `0.02`; points below that are excluded.
+The normalized cross-correlation (NCC) value reflects how similar the two audio waveforms are at each sample point. Different Blu-ray, WEB, stereo, and surround masters can have different loudness, EQ, channel layout, or dynamic range processing, which can push NCC well below 0.5 while still producing the correct lag. That's why the default **Automatic** validation doesn't rely on one NCC cut-off. It checks audio energy, how distinct the correlation peak is, and whether the points agree with each other (see Step 3 above). The CLI always uses automatic validation.
 
-If all sample points fail, the audio segments may be silent, the chosen reference tracks may not contain matching content, or the minimum may be too strict for those masters. In the GUI, try choosing a better-matching source/target reference track pair, adjusting **Sample Start** / **Sample Duration**, or lowering **Min. NCC** in Advanced.
+In the GUI you can untick **Automatic (recommended)** under **NCC validation** in Advanced to use a fixed **Manual Min. NCC** instead (default `0.02`). Points below it are excluded, and the remaining points are used as they are, without the agreement check.
+
+If too few sample points are usable, the audio segments may be silent, the chosen reference tracks may not contain matching content, or the editions may differ. In the GUI, try choosing a better-matching source/target reference track pair or adjusting **Sample Start** / **Sample Duration**. Switching to a lower manual Min. NCC is a last resort, because it also turns off the automatic safety checks.
 
 ---
 
-## Adding multiple audio tracks
+## Adding multiple tracks
 
-The GUI can mux multiple selected source audio tracks in one run. All selected tracks receive the same detected delay and drift correction, so this works best when those source tracks are already internally synchronized with each other.
+The GUI can mux several source audio and subtitle tracks in one run. All selected tracks receive the same detected delay and drift correction, so this works best when those source tracks are already synchronized with each other. If one track was already slightly off in the source, give it a **Nudge** in the Output File layout to add an extra delay to that track only.
 
 The CLI muxes one source audio track per run. To add more than one track from the CLI, run it repeatedly and use the previous output as the next target:
 
@@ -160,15 +172,20 @@ python main.py --source src.mkv --target pass1.mkv --track-id 3 --output final.m
 mkv-commentary-sync/
 ├── main.py                 # Entry point — GUI if no args, CLI otherwise
 ├── core/
-│   ├── detect_offset.py    # Audio extraction + cross-correlation
-│   ├── downloader.py       # ffmpeg auto-download, MKVToolNix browser link
+│   ├── detect_offset.py    # Audio extraction, cross-correlation, automatic validation
+│   ├── downloader.py       # ffmpeg auto-download (Windows), MKVToolNix browser link
 │   ├── track_utils.py      # mkvmerge --identify parsing, ffprobe helpers
-│   └── mux.py              # mkvmerge command construction + execution
+│   ├── output_plan.py      # Output file layout: track order, flags, per-track mkvmerge options
+│   ├── subtitle_check.py   # Warns about subtitle lines a negative shift would drop
+│   ├── mux.py              # mkvmerge command construction + execution
+│   ├── tool_paths.py       # Resolves configured ffmpeg/mkvmerge paths
+│   └── app_assets.py       # Finds the icon files in source and packaged builds
 ├── gui/
 │   ├── main_window.py      # PySide6 main window
+│   ├── output_plan_widget.py  # Output File layout editor
 │   └── worker.py           # QThread pipeline worker
-├── tests/
-│   └── test_drift_math.py  # Regression tests for drift correction math
+├── assets/icons/           # App icons (app_icon.png, app_icon.ico)
+├── tests/                  # Unit tests (drift math, validation, output plan, tool paths, …)
 ├── .github/workflows/
 │   └── release.yml         # Builds Windows/macOS/Linux binaries on tag push
 ├── mkvsyncdub.spec         # PyInstaller build spec
