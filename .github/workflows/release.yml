@@ -13,6 +13,8 @@ permissions:
 jobs:
   build:
     strategy:
+      # Let the other platforms finish when one fails.
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -46,7 +48,12 @@ jobs:
         # Runs as root inside the container. Libraries installed here that are
         # not core system libraries get bundled by PyInstaller, so users don't
         # need them (libxcb-cursor0, for example, is required by Qt 6.5+).
+        # Debian 11's LTS has ended and its security/updates mirrors have
+        # dropped packages their indexes still list (404s), so install from
+        # the main archive only. These are build-machine libraries.
         run: |
+          sed -i '/bullseye-security/d; /bullseye-updates/d' /etc/apt/sources.list
+          rm -f /etc/apt/sources.list.d/*.list
           apt-get update -qq
           apt-get install -y --no-install-recommends \
             libxcb-xinerama0 libxcb-icccm4 libxcb-image0 \
