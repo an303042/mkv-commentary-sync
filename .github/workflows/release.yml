@@ -20,28 +20,39 @@ jobs:
           # A zipped .app: zip keeps the executable bit that browsers drop.
           - os: macos-latest
             asset: mkvsyncdub-macos.zip
-          # A tarball keeps the executable bit too.
+          # A tarball keeps the executable bit too. Built inside Debian 11
+          # (glibc 2.31): a Linux binary only runs on a glibc at least as new as
+          # the one it was built on, so this one runs on Ubuntu 20.04+ and
+          # Debian 11+. The official python image is built with a shared
+          # libpython, which PyInstaller needs.
           - os: ubuntu-latest
+            container: python:3.11-bullseye
             asset: mkvsyncdub-linux.tar.gz
 
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
 
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
+        # The Linux container already has Python 3.11.
+        if: runner.os != 'Linux'
         with:
           python-version: '3.11'
 
       - name: Install Qt system libraries (Linux only)
         if: runner.os == 'Linux'
+        # Runs as root inside the container. Libraries installed here that are
+        # not core system libraries get bundled by PyInstaller, so users don't
+        # need them (libxcb-cursor0, for example, is required by Qt 6.5+).
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y \
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
             libxcb-xinerama0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
-            libxcb-xkb1 libxkbcommon-x11-0 libgl1 \
-            libegl1  # loaded by QtGui; desktop Linux has it, the bare runner doesn't
+            libxcb-xkb1 libxcb-cursor0 libxkbcommon0 libxkbcommon-x11-0 \
+            libgl1 libegl1 libfontconfig1 libdbus-1-3
 
       - name: Install Python dependencies
         # Same versions as build.bat, so release and local builds match.
