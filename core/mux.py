@@ -135,6 +135,8 @@ def run_mux(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=0,
             creationflags=_NO_WINDOW,
         )

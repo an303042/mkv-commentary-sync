@@ -134,6 +134,7 @@ def identify_all_tracks(mkv_path: str, mkvmerge_path: str = "mkvmerge") -> List[
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
             timeout=30,
             creationflags=_NO_WINDOW,
         )

@@ -66,3 +66,39 @@ def test_identify_tracks_reads_matroska_commentary_flag():
         tracks = identify_tracks("source.mkv")
 
     assert tracks == [_track(2, is_commentary=True)]
+
+
+def test_identify_tracks_decodes_mkvmerge_output_as_utf8():
+    # mkvmerge writes its JSON as UTF-8. Decoding it with the Windows code page
+    # turned "Français" into "FranÃ§ais" (and can fail outright on other names).
+    output = {
+        "tracks": [
+            {
+                "id": 1,
+                "type": "audio",
+                "codec": "AC-3",
+                "properties": {
+                    "codec_id": "A_AC3",
+                    "language": "fre",
+                    "audio_channels": 6,
+                    "track_name": "Français 5.1",
+                },
+            }
+        ]
+    }
+    raw = json.dumps(output, ensure_ascii=False).encode("utf-8")
+
+    def fake_run(cmd, **kwargs):
+        class Result:
+            returncode = 0
+            stderr = ""
+            # What subprocess would decode, defaulting to a Windows code page.
+            stdout = raw.decode(kwargs.get("encoding") or "cp1252", kwargs.get("errors", "strict"))
+        return Result()
+
+    with patch("core.track_utils.resolve_tool_path", return_value="mkvmerge"), patch(
+        "core.track_utils.subprocess.run", side_effect=fake_run
+    ):
+        tracks = identify_tracks("source.mkv")
+
+    assert [t.name for t in tracks] == ["Français 5.1"]

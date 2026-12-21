@@ -54,6 +54,8 @@ def identify_tracks(
             [mkvmerge_path, "--identify", "--identification-format", "json", mkv_path],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             creationflags=_NO_WINDOW,
         )
@@ -118,6 +120,8 @@ def get_file_duration(mkv_path: str, ffprobe_path: str = "ffprobe") -> float:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             creationflags=_NO_WINDOW,
         )
@@ -150,6 +154,8 @@ def get_frame_rate(mkv_path: str, ffprobe_path: str = "ffprobe") -> float:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             creationflags=_NO_WINDOW,
         )
