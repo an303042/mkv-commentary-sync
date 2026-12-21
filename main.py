@@ -202,6 +202,15 @@ def _run_gui_smoke_test() -> int:
 
 
 def main() -> None:
+    if sys.platform == "darwin":
+        # Finder may pass a "-psn_..." process serial number to apps (older
+        # macOS); it is not a CLI argument.
+        sys.argv = [sys.argv[0]] + [a for a in sys.argv[1:] if not a.startswith("-psn_")]
+        # Apps opened from Finder don't get the shell PATH, so ffmpeg and
+        # mkvmerge from Homebrew would otherwise not be found.
+        from core.tool_paths import extend_path_for_macos
+        extend_path_for_macos()
+
     # Used by build.bat to catch packaged Qt/DLL failures before reporting a
     # successful build. Deliberately kept out of the public CLI help.
     if sys.argv[1:] == ["--gui-smoke-test"]:

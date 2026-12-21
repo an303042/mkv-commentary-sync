@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -5,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from core.track_utils import check_tool
-from core.tool_paths import resolve_tool_path, sibling_tool_path
+from core.tool_paths import extend_path_for_macos, resolve_tool_path, sibling_tool_path
 
 
 class ToolPathTests(unittest.TestCase):
@@ -70,3 +71,21 @@ class ToolPathTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExtendPathForMacosTests(unittest.TestCase):
+    def test_adds_existing_tool_folders_once_on_macos(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            brew = os.path.join(tmp, "brew-bin")
+            os.mkdir(brew)
+            env = {"PATH": "/usr/bin:/bin"}
+            with patch("core.tool_paths._MACOS_TOOL_DIRS", (brew, os.path.join(tmp, "missing"))), \
+                    patch("core.tool_paths._MACOS_MKVTOOLNIX_APPS", os.path.join(tmp, "none*")):
+                extend_path_for_macos(env, platform="darwin")
+                extend_path_for_macos(env, platform="darwin")
+            self.assertEqual(env["PATH"], os.pathsep.join(["/usr/bin:/bin", brew]))
+
+    def test_leaves_path_alone_on_other_platforms(self) -> None:
+        env = {"PATH": "C:\\Windows"}
+        extend_path_for_macos(env, platform="win32")
+        self.assertEqual(env["PATH"], "C:\\Windows")

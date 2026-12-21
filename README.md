@@ -16,17 +16,17 @@ Different releases of the same film often have slightly different runtimes — l
 
 ## Download
 
-**[→ Download the latest release](../../releases/latest)** — grab the binary for your platform from the Assets section. No Python installation required.
+**[→ Download the latest release](../../releases/latest)** — grab the file for your platform from the Assets section. No Python installation required.
 
 | Platform | File |
 |---|---|
 | Windows | `mkvsyncdub-windows.exe` |
-| macOS | `mkvsyncdub-macos` |
-| Linux | `mkvsyncdub-linux` |
+| macOS (Apple Silicon) | `mkvsyncdub-macos.zip` |
+| Linux | `mkvsyncdub-linux.tar.gz` |
 
-> **macOS:** The download is a plain executable (not an `.app` bundle), and browsers drop its executable bit, so first run `chmod +x mkvsyncdub-macos`. The first time you open it, macOS blocks it because it isn't notarized. On macOS 15 (Sequoia) and later, go to **System Settings → Privacy & Security** and click **Open Anyway**; on older versions, right-click the file → **Open** → **Open**. After that it opens normally.
+> **macOS:** Unzip the download to get **MKV Commentary Sync.app**, and drag it to Applications if you like. The first time you open it, macOS blocks it because it isn't notarized. On macOS 15 (Sequoia) and later, go to **System Settings → Privacy & Security** and click **Open Anyway**; on older versions, right-click the app → **Open** → **Open**. After that it opens normally. ffmpeg and MKVToolNix installed with Homebrew (or MacPorts, or the MKVToolNix app in Applications) are found automatically.
 >
-> **Linux:** Make the binary executable before running: `chmod +x mkvsyncdub-linux`
+> **Linux:** Extract it with `tar -xzf mkvsyncdub-linux.tar.gz` (or your file manager) and run `./mkvsyncdub`.
 
 ---
 
@@ -84,7 +84,7 @@ py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 build.bat
 ```
-Output: `dist/mkvsyncdub.exe`. `build.bat` does a clean build by default, installs PyInstaller if it's missing, and finishes by starting the packaged GUI off-screen to check that it launches. Use `build.bat fast` for a quicker incremental rebuild when dependencies haven't changed.
+Output: `dist/mkvsyncdub.exe`. (The same spec builds `dist/MKV Commentary Sync.app` on macOS and `dist/mkvsyncdub` on Linux; the release workflow zips the app and puts the Linux binary in a `.tar.gz`.) `build.bat` does a clean build by default, installs PyInstaller if it's missing, and finishes by starting the packaged GUI off-screen to check that it launches. Use `build.bat fast` for a quicker incremental rebuild when dependencies haven't changed.
 
 PySide6 is pinned to 6.9.3 in `requirements.txt` because Qt 6.10 and later break QtGui in frozen builds. `mkvsyncdub.spec` leaves out Qt parts the app doesn't use (software OpenGL, translations, networking, extra image formats) to keep the binaries small.
 
@@ -92,9 +92,9 @@ PySide6 is pinned to 6.9.3 in `requirements.txt` because Qt 6.10 and later break
 
 The icons live in `assets/icons/`:
 
-- `app_icon.png` — the window icon, both when running from source and in packaged builds.
+- `app_icon.png` — the window icon, both when running from source and in packaged builds (the only icon file bundled inside the app).
 - `app_icon.ico` — embedded into the Windows `.exe`.
-- `app_icon.icns` — not present yet; picked up automatically if added (for example for a future macOS `.app` bundle).
+- `app_icon.icns` — the macOS `.app` icon (made from `app_icon.png`).
 
 Because both `build.bat` and the GitHub release workflow build through `mkvsyncdub.spec`, the same icon assets are used in both places automatically.
 
@@ -106,7 +106,7 @@ The GitHub repository page icon itself is not controlled by the repo files. To b
 
 If `--track-id` is omitted, the CLI lists available source audio tracks and prompts you to choose. The CLI muxes one selected source audio track per run, uses the first audio track in each file as the sync reference, and always uses automatic NCC validation. It keeps all target tracks unchanged and appends the source track at the end. Use the GUI when you need to choose different reference tracks, mux several tracks or subtitles in one pass, or edit the output layout.
 
-The standalone Windows `.exe` also accepts these options: run it from a terminal with arguments and it opens its own console window for the output.
+The standalone Windows `.exe` also accepts these options: run it from a terminal with arguments and it opens its own console window for the output. On macOS, run the program inside the app from Terminal, for example `"/Applications/MKV Commentary Sync.app/Contents/MacOS/mkvsyncdub" --source …`; on Linux, run `./mkvsyncdub` with the options.
 
 | Option | Default | Description |
 |---|---|---|
@@ -190,10 +190,10 @@ mkv-commentary-sync/
 │   ├── main_window.py      # PySide6 main window
 │   ├── output_plan_widget.py  # Output File layout editor
 │   └── worker.py           # QThread pipeline worker
-├── assets/icons/           # App icons (app_icon.png, app_icon.ico)
+├── assets/icons/           # App icons (app_icon.png, .ico, .icns)
 ├── tests/                  # Unit tests (drift math, validation, output plan, tool paths, …)
 ├── .github/workflows/
-│   └── release.yml         # Builds Windows/macOS/Linux binaries on tag push
+│   └── release.yml         # Builds the Windows .exe, macOS .app (zip) and Linux tar.gz on tag push
 ├── mkvsyncdub.spec         # PyInstaller build spec
 ├── build.bat               # Local Windows build script
 └── requirements.txt
