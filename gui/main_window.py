@@ -483,10 +483,15 @@ class MainWindow(QWidget):
     def _grow_to_fit(self) -> None:
         """Make the window taller to show the tables' rows, within the screen.
 
-        Run it through a zero timer, so that Qt has updated the nested layouts.
+        Run it through a zero timer, after the change that needs the space.
         """
         if not self.isVisible() or self.isMaximized() or self.isFullScreen():
             return
+        # A new row count reaches the window one nested layout per event-loop
+        # pass. Update the innermost layouts first, so the size hint is current.
+        for child in reversed(self.findChildren(QWidget)):
+            if child.layout():
+                child.layout().activate()
         layout = self.layout()
         layout.activate()
         wanted = layout.sizeHint().height()
