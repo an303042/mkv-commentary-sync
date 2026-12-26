@@ -21,16 +21,15 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
-    QSizePolicy,
     QSpinBox,
     QStyledItemDelegate,
-    QTableView,
     QVBoxLayout,
     QWidget,
 )
 
 from core import output_plan as op
 from core.output_plan import OutputTrack
+from gui.table_fit import FitTableView
 
 _MIME = "application/x-mkvsyncdub-plan-rows"
 
@@ -342,7 +341,7 @@ class OutputPlanWidget(QWidget):
         self._model.source_row_removed.connect(self.source_row_removed)
         self._model.select_rows.connect(self._select_rows)
 
-        self._view = QTableView()
+        self._view = FitTableView()
         self._view.setModel(self._model)
         self._view.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._view.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -359,9 +358,8 @@ class OutputPlanWidget(QWidget):
         self._offset_delegate = _OffsetDelegate(self._view)
         self._view.setItemDelegateForColumn(C_OFFSET, self._offset_delegate)
         self._view.verticalHeader().setVisible(False)
-        self._view.verticalHeader().setDefaultSectionSize(24)
         self._view.setAlternatingRowColors(False)
-        self._view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._view.fit_rows(min_rows=5, max_rows=12)
         hh = self._view.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(C_NAME, QHeaderView.Stretch)
@@ -445,14 +443,6 @@ class OutputPlanWidget(QWidget):
             return
         self._select_rows(self._model.move_rows(rows, delta))
 
-    def _fit_height(self) -> None:
-        """Size the table to its rows (3 to 12 visible) so it never wastes space."""
-        rows = min(max(len(self._model.plan()), 3), 12)
-        h = (self._view.horizontalHeader().sizeHint().height()
-             + rows * self._view.verticalHeader().defaultSectionSize()
-             + 2 * self._view.frameWidth() + 2)
-        self._view.setFixedHeight(h)
-
     def _update_buttons(self, *_args) -> None:
         rows = self._selected_rows()
         n = len(self._model.plan())
@@ -488,6 +478,5 @@ class OutputPlanWidget(QWidget):
                 text += f"  —  ⚠ {warnings[0]}"
             self._summary.setText(text)
         self._view.setEnabled(bool(plan))
-        self._fit_height()
         self._update_buttons()
         self.plan_changed.emit()

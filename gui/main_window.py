@@ -5,7 +5,7 @@ import subprocess
 import sys
 from typing import List, Optional
 
-from PySide6.QtCore import QSettings, Qt, QThread, Signal
+from PySide6.QtCore import QSettings, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -45,6 +45,7 @@ from core import output_plan as op
 from core.output_plan import MediaTrack, identify_all_tracks
 from core.tool_paths import sibling_tool_path
 from gui.output_plan_widget import OutputPlanWidget
+from gui.table_fit import FitTableWidget
 from gui.worker import PipelineWorker, WorkerParams
 
 
@@ -117,7 +118,7 @@ class LogPanel(QTextEdit):
         self.setStyleSheet(
             "QTextEdit { background: #1e293b; color: #e2e8f0; border-radius: 4px; padding: 6px; }"
         )
-        self.setMinimumHeight(160)
+        self.setMinimumHeight(110)
 
     def append_message(self, msg: str, level: str = "info") -> None:
         color = _LEVEL_COLORS.get(level, _LEVEL_COLORS["info"])
@@ -268,7 +269,8 @@ class MainWindow(QWidget):
         mux_box.setToolTip(_TIP_MUX)
         mux_layout = QVBoxLayout(mux_box)
         mux_layout.setContentsMargins(6, 6, 6, 6)
-        self._mux_table = QTableWidget(0, len(_MUX_HEADERS))
+        self._mux_table = FitTableWidget(0, len(_MUX_HEADERS))
+        self._mux_table.fit_rows(min_rows=5, max_rows=10)
         self._mux_table.setHorizontalHeaderLabels(_MUX_HEADERS)
         self._mux_table.setSelectionMode(QAbstractItemView.NoSelection)
         self._mux_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -466,7 +468,8 @@ class MainWindow(QWidget):
         root.addWidget(action_box)
 
     def _make_track_table(self, select_header: str = "") -> QTableWidget:
-        t = QTableWidget(0, 6)
+        t = FitTableWidget(0, 6)
+        t.fit_rows(min_rows=3, max_rows=6)
         t.setHorizontalHeaderLabels([select_header, "ID", "Language", "Codec", "Ch", "Name"])
         t.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
         t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
@@ -476,6 +479,28 @@ class MainWindow(QWidget):
         t.setToolTip(_TIP_REF)
         t.horizontalHeaderItem(0).setToolTip(_TIP_REF_ROW)
         return t
+
+    def _grow_to_fit(self) -> None:
+        """Make the window taller to show the tables' rows, within the screen.
+
+        Run it through a zero timer, so that Qt has updated the nested layouts.
+        """
+        if not self.isVisible() or self.isMaximized() or self.isFullScreen():
+            return
+        layout = self.layout()
+        layout.activate()
+        wanted = layout.sizeHint().height()
+        if layout.hasHeightForWidth():
+            wanted = max(wanted, layout.totalHeightForWidth(self.width()))
+        area = self.screen().availableGeometry()
+        frame = self.frameGeometry()
+        wanted = min(wanted, area.height() - (frame.height() - self.height()))
+        if wanted <= self.height():
+            return
+        overflow = frame.bottom() + wanted - self.height() - area.bottom()
+        self.resize(self.width(), wanted)
+        if overflow > 0:
+            self.move(frame.x(), max(area.top(), frame.y() - overflow))
 
     # ── Settings persistence ──────────────────────────────────────────────────
 
@@ -664,6 +689,7 @@ class MainWindow(QWidget):
         self._plan_widget.set_plan(op.sync_source_tracks(self._plan_widget.plan(), []))
         self._populate_mux_table()
         self._sync_plan_sources()
+        QTimer.singleShot(0, self._grow_to_fit)
 
     def _load_target_tracks(self, target_path: str) -> None:
         mkvmerge = self._mkvmerge_edit.text().strip() or "mkvmerge"
@@ -679,6 +705,7 @@ class MainWindow(QWidget):
         self._tgt_media = media
         self._populate_ref_table(self._tgt_ref_table, tracks, self._tgt_ref_group)
         self._reset_output_plan()
+        QTimer.singleShot(0, self._grow_to_fit)
 
     def _clear_source_tracks(self) -> None:
         for btn in self._src_ref_group.buttons():
@@ -859,6 +886,7 @@ class MainWindow(QWidget):
 
         if errors:
             self._log_panel.show()
+            QTimer.singleShot(0, self._grow_to_fit)
             self._log_panel.clear_log()
             for e in errors:
                 self._log_panel.append_message(f"✗ {e}", "error")
@@ -906,6 +934,7 @@ class MainWindow(QWidget):
         )
 
         self._log_panel.show()
+        QTimer.singleShot(0, self._grow_to_fit)
         self._log_panel.clear_log()
         self._open_folder_btn.hide()
         self._mux_progress_bar.setValue(0)
